@@ -7,6 +7,11 @@
 //   installed. Win64 IL2CPP only builds on Windows, so the editor script uses Mono there.
 // - Agent image modules (UNITY_INSTALLS): 2021.3.45f2:88f88f591b2e:windows-mono,webgl
 //   (the same editor the lab's other 2021.3 projects use).
+// - macOS (OSXUniversal) builds on the Mac mini (agent labels macos && arm64), with
+//   Unity 2021.3.45f2 and its Mac build support installed through the Unity CLI.
+//   The app runs natively on both Apple silicon and Intel Macs.
+//   The app is ad-hoc signed and zipped. It is not notarized, so people open it with
+//   right-click > Open the first time.
 def buildDir(String target, String buildType) {
   def projectPrefix = (env.PROJECT_DIR == '.') ? '' : "${env.PROJECT_DIR}/"
   return "${projectPrefix}Builds/${target}/${buildType}"
@@ -18,6 +23,8 @@ pipeline {
     // Folder of the Unity project (the one with Assets and ProjectSettings),
     // relative to the repository root. '.' when the project is at the root.
     PROJECT_DIR = 'UnityProject2018'
+    // Unity version, used for the editor path on both agents
+    UNITY_VERSION = '2021.3.45f2'
   }
   options {
     // Declarative otherwise checks out on every stage that allocates an agent,
@@ -38,7 +45,7 @@ pipeline {
           axis {
             // Unity -buildTarget names. Remove the platforms this project doesn't ship.
             name 'TARGET'
-            values 'Linux64', 'Win64', 'WebGL'
+            values 'Linux64', 'Win64', 'WebGL', 'OSXUniversal'
           }
           axis {
             // Add 'Development' to also build development players
@@ -47,7 +54,30 @@ pipeline {
           }
           axis {
             name 'OS'
-            values 'linux'
+            values 'linux', 'macos'
+          }
+        }
+        excludes {
+          // macOS players build on the Mac mini, every other target on the Linux agent
+          exclude {
+            axis {
+              name 'TARGET'
+              values 'OSXUniversal'
+            }
+            axis {
+              name 'OS'
+              values 'linux'
+            }
+          }
+          exclude {
+            axis {
+              name 'TARGET'
+              notValues 'OSXUniversal'
+            }
+            axis {
+              name 'OS'
+              values 'macos'
+            }
           }
         }
         // No agent at the matrix level: a matrix cell doesn't claim an
@@ -61,7 +91,7 @@ pipeline {
               lock('unity-license')
             }
             agent {
-              label "${OS}"
+              label "${OS == 'macos' ? 'macos && arm64' : OS}"
             }
             stages {
               stage("Checkout") {
@@ -120,8 +150,16 @@ pipeline {
                       }
                       DEV_FLAG=""
                       if [ "$BUILD_TYPE" = "Development" ]; then DEV_FLAG="-devBuild"; fi
-                      xvfb-run --auto-servernum --server-args='-screen 0 1024x768x24' dbus-launch \
-                      ~/Unity/Hub/Editor/2021.3.45f2/Editor/Unity \
+                      # The Mac mini runs the editor directly; the Linux agent needs a virtual display.
+                      # UNITY_EDITORS can point at another install folder on the Mac.
+                      if [ "$OS" = "macos" ]; then
+                        UNITY="${UNITY_EDITORS:-/Applications/Unity/Hub/Editor}/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity"
+                        LAUNCH=()
+                      else
+                        UNITY="$HOME/Unity/Hub/Editor/$UNITY_VERSION/Editor/Unity"
+                        LAUNCH=(xvfb-run --auto-servernum --server-args='-screen 0 1024x768x24' dbus-launch)
+                      fi
+                      "${LAUNCH[@]}" "$UNITY" \
                       -username "$UNITY_USER" \
                       -password "$UNITY_PASSWORD" \
                       -serial "$UNITY_LICENSE_SERIAL" \
@@ -144,9 +182,38 @@ pipeline {
                   }
                 }
               }
+              stage("Sign and pack") {
+                when {
+                  environment name: 'TARGET', value: 'OSXUniversal'
+                }
+                steps {
+                  // No Apple Developer ID: sign ad hoc so Apple silicon Macs will start the app,
+                  // then zip it with ditto, which keeps the bundle's permissions and links.
+                  withEnv(["BUILD_DIR=${buildDir(TARGET, BUILD_TYPE)}"]) {
+                    sh '''#!/bin/bash
+                    set -eo pipefail
+                    APPS=("$BUILD_DIR"/*.app)
+                    APP="${APPS[0]}"
+                    if [ ! -d "$APP" ]; then echo "No .app found in $BUILD_DIR"; exit 1; fi
+                    codesign --force --deep --sign - "$APP"
+                    codesign --verify --deep --strict "$APP"
+                    rm -f "$BUILD_DIR-macOS.zip"
+                    ditto -c -k --keepParent "$APP" "$BUILD_DIR-macOS.zip"
+                    '''
+                  }
+                }
+              }
               stage("Archive") {
                 steps {
-                  archiveArtifacts artifacts: "${buildDir(TARGET, BUILD_TYPE)}/**/*", allowEmptyArchive: false, fingerprint: true
+                  script {
+                    def outDir = buildDir(TARGET, BUILD_TYPE)
+                    if (TARGET == 'OSXUniversal') {
+                      // The signed, zipped app from "Sign and pack"
+                      archiveArtifacts artifacts: "${outDir}-macOS.zip", allowEmptyArchive: false, fingerprint: true
+                    } else {
+                      archiveArtifacts artifacts: "${outDir}/**/*", allowEmptyArchive: false, fingerprint: true
+                    }
+                  }
                 }
               }
             }
