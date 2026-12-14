@@ -1,13 +1,12 @@
-// Jenkinsfile template for Unity 2021.3.22f1 (no Build Profiles).
+// Jenkinsfile template for Unity 2021.3.45f2 (no Build Profiles).
 // Builds the scenes enabled in File > Build Settings for each TARGET with
 // Assets/Editor/CommandLineBuild.cs. See "Configuring a Legacy Unity Build Pipeline.docx".
 //
 // Unity 2021.3 notes:
 // - Linux64 can build with IL2CPP on the Linux agent if the linux-il2cpp module is
 //   installed. Win64 IL2CPP only builds on Windows, so the editor script uses Mono there.
-// - Agent image modules (UNITY_INSTALLS): 2021.3.22f1:b6c551784ba3:windows-mono,webgl
-//   develop is on 2021.3.22f1, which the agent image may not have yet (the other 2021.3 projects use 2021.3.45f2),
-//   so add this version to UNITY_INSTALLS before the first build.
+// - Agent image modules (UNITY_INSTALLS): 2021.3.45f2:88f88f591b2e:windows-mono,webgl
+//   (the same editor the lab's other 2021.3 projects use).
 def buildDir(String target, String buildType) {
   def projectPrefix = (env.PROJECT_DIR == '.') ? '' : "${env.PROJECT_DIR}/"
   return "${projectPrefix}Builds/${target}/${buildType}"
@@ -122,7 +121,7 @@ pipeline {
                       DEV_FLAG=""
                       if [ "$BUILD_TYPE" = "Development" ]; then DEV_FLAG="-devBuild"; fi
                       xvfb-run --auto-servernum --server-args='-screen 0 1024x768x24' dbus-launch \
-                      ~/Unity/Hub/Editor/2021.3.22f1/Editor/Unity \
+                      ~/Unity/Hub/Editor/2021.3.45f2/Editor/Unity \
                       -username "$UNITY_USER" \
                       -password "$UNITY_PASSWORD" \
                       -serial "$UNITY_LICENSE_SERIAL" \
