@@ -156,9 +156,13 @@ pipeline {
                       if [ "$OS" = "macos" ]; then
                         UNITY="${UNITY_EDITORS:-$HOME/Unity/Hub/Editor}/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity"
                         LAUNCH=()
+                        # The Mac editor can't open /dev/stdout as its log ("Unable to open log
+                        # file, exiting."); "-" is Unity's own way to log to the console.
+                        LOG_FILE="-"
                       else
                         UNITY="$HOME/Unity/Hub/Editor/$UNITY_VERSION/Editor/Unity"
                         LAUNCH=(xvfb-run --auto-servernum --server-args='-screen 0 1024x768x24' dbus-launch)
+                        LOG_FILE=/dev/stdout
                       fi
                       "${LAUNCH[@]}" "$UNITY" \
                       -username "$UNITY_USER" \
@@ -172,7 +176,7 @@ pipeline {
                       -buildTarget "$TARGET" \
                       -buildType "$BUILD_TYPE" \
                       -executeMethod CommandLineBuild.Build \
-                      -logFile /dev/stdout | redact_sign_in | tee "build-${TARGET}_${BUILD_TYPE}.log"
+                      -logFile "$LOG_FILE" | redact_sign_in | tee "build-${TARGET}_${BUILD_TYPE}.log"
                       '''
                     }
                   }
