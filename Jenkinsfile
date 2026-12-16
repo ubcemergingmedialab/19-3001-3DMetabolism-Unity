@@ -151,9 +151,10 @@ pipeline {
                       DEV_FLAG=""
                       if [ "$BUILD_TYPE" = "Development" ]; then DEV_FLAG="-devBuild"; fi
                       # The Mac mini runs the editor directly; the Linux agent needs a virtual display.
-                      # UNITY_EDITORS can point at another install folder on the Mac.
+                      # Unity is installed per user on the Mac mini, under ~/Unity/Hub/Editor like on Linux.
+                      # UNITY_EDITORS can point at another install folder.
                       if [ "$OS" = "macos" ]; then
-                        UNITY="${UNITY_EDITORS:-/Applications/Unity/Hub/Editor}/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity"
+                        UNITY="${UNITY_EDITORS:-$HOME/Unity/Hub/Editor}/$UNITY_VERSION/Unity.app/Contents/MacOS/Unity"
                         LAUNCH=()
                       else
                         UNITY="$HOME/Unity/Hub/Editor/$UNITY_VERSION/Editor/Unity"
